@@ -1,103 +1,102 @@
 # phonebox-ios-bridge
 
-> PhoneBox masaüstü ajanını iPhone'da **tam ekran PWA** olarak çalıştırmanın en kolay yolu.
+> The easiest way to run the PhoneBox desktop agent as a **full-screen PWA on your iPhone**.
 
-[PhoneBox](https://github.com/ersinkoc/phonebox) açık kaynaklı bir masaüstü ajanıdır (Claude Code için telefon/uzak panel). Fakat ajanı `127.0.0.1:8765`'e sabitler ve **iOS için resmî bir istemci sunmaz** — resmî istemci Android'e özgüdür. Bu proje, ajanın kaynak koduna dokunmadan iPhone'u tam ekran bir PWA olarak bağlayan hafif bir Python ters proxy'sidir.
+[PhoneBox](https://github.com/ersinkoc/phonebox) is an open-source desktop agent (a phone/remote panel for Claude Code). But the agent is hard-wired to `127.0.0.1:8765` and ships **no iOS client** — the official client is Android-only. This project is a lightweight Python reverse proxy that connects an iPhone as a full-screen PWA, *without touching the agent's source code*.
 
-> ⚠️ **Bu resmî bir PhoneBox projesi değildir; topluluk katkısıdır.** PhoneBox'ın tüm hakları sahiplerine aittir. Kullanmadan önce [lisans ve sorumluluk](#lisans) bölümünü okuyun.
+> ⚠️ **This is not an official PhoneBox project — it is a community contribution.** All rights to PhoneBox belong to its owners. Read the [license and responsibility](#license) section before use.
 
 ---
 
-## Neden bu proje var?
+## Why does this project exist?
 
-PhoneBoxAgent üç şeyi zorlaştırır:
+PhoneBoxAgent makes three things hard:
 
-1. **Sadece `127.0.0.1:8765`'e bağlanır.** Kestrel `UseKestrel()` ile sabitlendiği için `--urls` ve `ASPNETCORE_URLS` yok sayılır — LAN'dan doğrudan erişilemez.
-2. **Host/Origin header'larını denetler.** Yerel port `Host = 127.0.0.1/localhost` ve boş veya `http://127.0.0.1:8765` Origin ister; aksi takdirde `403` döner.
-3. **İzin kartları telefon istemcisi bekler.** Claude Code `Allow/Deny` kartları yalnızca ajanın "bağlı telefon" saydığı istemcilere gönderilir — tarayıcı paneli bu koşulu sağlamaz.
+1. **It only binds to `127.0.0.1:8765`.** Because Kestrel uses `UseKestrel()`, `--urls` and `ASPNETCORE_URLS` are ignored — you can't reach it directly from the LAN.
+2. **It validates Host/Origin headers.** The local port requires `Host = 127.0.0.1/localhost` and an empty or `http://127.0.0.1:8765` Origin, otherwise it returns `403`.
+3. **Approval cards expect a phone client.** Claude Code `Allow/Deny` cards are only sent to clients the agent treats as a "connected phone" — the browser panel does not qualify.
 
-Bu proxy üç parçayı birleştirerek sorunu çözer:
+This proxy combines three pieces to solve it:
 
-| Parça | Ne yapar |
+| Piece | What it does |
 |---|---|
-| **Host/Origin rewrite** | Gelen isteği `127.0.0.1:8765`'e, header'ları ajanın kabul ettiği değere yeniden yazar → `403` sorunu ortadan kalkar. |
-| **`X-PhoneBox-App` enjeksiyonu** | Ajanın paneli "bağlı telefon" saymasını sağlar → izin kartları iPhone'a düşer. |
-| **PWA katmanı** | `manifest.json` + ikonlar + tam ekran meta etiketleri → "Add to Home Screen" ile gerçek bir uygulama gibi çalışır. |
+| **Host/Origin rewrite** | Rewrites the request target to `127.0.0.1:8765` and the headers to values the agent accepts → the `403` problem disappears. |
+| **`X-PhoneBox-App` injection** | Makes the agent treat the panel as a "connected phone" → approval cards reach the iPhone. |
+| **PWA layer** | `manifest.json` + icons + full-screen meta tags → works like a real app via "Add to Home Screen". |
 
-Sonuç: `http://<PC-IP>:8766/` adresini Safari'de açıp ana ekrana eklersiniz; PhoneBox tam ekran çalışır ve Claude Code izinleri doğrudan telefon ekranına düşer.
-
----
-
-## ⭐ Özgün kısım: `X-PhoneBox-App` enjeksiyonu
-
-Bu projenin en önemli buluşu, **`X-PhoneBox-App` header'ının enjekte edilmesidir**.
-
-PhoneBox'ın `RequestGate`'i yalnızca `X-PhoneBox-App` header'lı istekleri "bağlı telefon" sayar ve `PhoneLastSeen` damgasını günceller. `ApprovalStore` ise Claude Code izin kartını (`Allow/Deny`) yalnızca telefon **son 5 saniye içinde** görüldüyse telefon ekranına gönderir.
-
-Tarayıcı paneli bu header yerine `X-PhoneBox-Panel: 1` gönderir. Dolayısıyla **tarayıcıdan bağlanınca ajan paneli asla telefon saymaz ve izin kartları hiç görünmez** — izinler bilgisayarda kalır.
-
-Bu proxy, her isteğe `X-PhoneBox-App: <sürüm>` ekleyerek ajanı "bir telefon bağlı" diye ikna eder ve Claude Code izin onayları doğrudan iPhone ekranına düşer.
-
-Ayrıntılı anlatım: [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md)
+Result: open `http://<PC-IP>:8766/` in Safari, add it to your home screen, and PhoneBox runs full-screen — with Claude Code permissions landing directly on your phone.
 
 ---
 
-## Özellikler
+## ⭐ The original part: `X-PhoneBox-App` injection
 
-- 🔓 **Token atlamalı** (LAN içi kullanım; güvenlik ikinci planda)
-- 🔁 **Host + Origin rewrite** — PhoneBox'ın `403` engeli aşılır
-- 📱 **`X-PhoneBox-App` enjeksiyonu** — izin kartları telefona düşer
-- 📡 **SSE** (`/api/stream`) ve **WebSocket** (`/api/trackpad`) relay
-- 🎵 **Medya filtresi** (isteğe bağlı) — video kaynakları engellenir, yalnızca müzik uygulamalarının "şimdi çalıyor" bilgisi telefona geçer
-- 🖼️ **PWA** — manifest + ikonlar + tam ekran + "Ayarlar ↔ Panel" geçiş düğmesi
-- ⚙️ **Config odaklı** — port/hedef/header değerleri `proxy/config.json`'dan okunur
-- 🧱 Statik PWA dosyaları (`pwa/`) + dinamik fallback
+The project's most important discovery is injecting the **`X-PhoneBox-App`** header.
 
----
+PhoneBox's `RequestGate` only marks requests carrying `X-PhoneBox-App` as a "connected phone" and updates the `PhoneLastSeen` timestamp. `ApprovalStore` only forwards a Claude Code approval card (`Allow/Deny`) to the phone if the phone was seen **within the last 5 seconds**.
 
-## Gereksinimler
+The browser panel sends `X-PhoneBox-Panel: 1` instead. As a result, **connecting via a browser never counts as a phone, and approval cards never appear** — permissions stay on the computer.
 
-- **Windows 10/11** (PhoneBox ajanının çalıştığı makine)
-- **PhoneBoxAgent** kurulu ve çalışıyor (`http://127.0.0.1:8765`)
-- **Python 3.8+** (yalnızca `aiohttp` gerekir)
-- iPhone, PC ile aynı yerel ağda (Wi‑Fi)
+This proxy adds `X-PhoneBox-App: <version>` to every request, convincing the agent that "a phone is connected", so Claude Code approval prompts drop straight onto your iPhone screen.
+
+Full explanation: [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md)
 
 ---
 
-## Kurulum
+## Features
 
-### Otomatik (Windows)
+- 🔓 **Token bypass** (LAN use; security is secondary)
+- 🔁 **Host + Origin rewrite** — defeats PhoneBox's `403` gate
+- 📱 **`X-PhoneBox-App` injection** — approval cards reach the phone
+- 📡 **SSE** (`/api/stream`) and **WebSocket** (`/api/trackpad`) relay
+- 🎵 **Media filter** (optional) — video sources are blocked, only music apps' "now playing" reaches the phone
+- 🖼️ **PWA** — manifest + icons + full screen + "Settings ↔ Panel" toggle
+- ⚙️ **Config-driven** — port/target/header values read from `proxy/config.json`
+- 🧱 Static PWA assets (`pwa/`) + dynamic fallback
+
+---
+
+## Requirements
+
+- **Windows 10/11** (the machine running PhoneBoxAgent)
+- **PhoneBoxAgent** installed and running (`http://127.0.0.1:8765`)
+- **Python 3.8+** (only `aiohttp` is required)
+- iPhone on the same local network (Wi‑Fi) as the PC
+
+---
+
+## Installation
+
+### Automatic (Windows)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Betik Python'u bulur, `aiohttp`'i kurar, `config.json`'ı oluşturur, güvenlik duvarı kuralı ekler, proxy'yi arka planda başlatır, oturum açılışına kısayol ekler ve son olarak iPhone'a yazılacak URL'yi gösterir.
+The script finds Python, installs `aiohttp`, creates `config.json`, adds a firewall rule, starts the proxy in the background, adds a startup shortcut, and finally prints the URL to type on the iPhone.
 
-### Elle
+### Manual
 
 ```bash
 cd proxy
 python -m pip install -r requirements.txt
-copy config.example.json config.json   # Windows
-#   veya: cp config.example.json config.json
+cp config.example.json config.json
 python proxy.py 8766
 ```
 
 ---
 
-## iPhone'da kullanım
+## Using it on iPhone
 
-1. iPhone'un PC ile aynı Wi‑Fi'de olduğundan emin ol.
-2. Safari'de `http://<PC-IP>:8766/` adresini aç (PC'nin IP'sini `ipconfig` ile bul).
-3. **Share → Add to Home Screen** ile ana ekrana ekle.
-4. Ana ekrandaki ikona dokun → PhoneBox tam ekran açılır.
+1. Make sure the iPhone is on the same Wi‑Fi as the PC.
+2. In Safari, open `http://<PC-IP>:8766/` (find the PC's IP with `ipconfig`).
+3. **Share → Add to Home Screen** to add it to your home screen.
+4. Tap the icon → PhoneBox opens full-screen.
 
-> Görünümler: `/` = Ayarlar, `/panel/` = telefon paneli. Sağ üstteki düğme ile geçiş yapılır.
+> Views: `/` = Settings, `/panel/` = phone panel. The button in the top-right toggles between them.
 
 ---
 
-## Yapılandırma
+## Configuration
 
 `proxy/config.json`:
 
@@ -116,49 +115,49 @@ python proxy.py 8766
 }
 ```
 
-| Anahtar | Açıklama |
+| Key | Description |
 |---|---|
-| `port` | Proxy'nin LAN'da dinleyeceği port |
-| `target` | PhoneBox ajanının adresi (genelde değişmez) |
-| `host_header` | Yukarı akışa yazılan `Host` |
-| `origin_header` | Yukarı akışa yazılan `Origin` |
-| `x_phonebox_app` | Ajanın "telefon" sayması için enjekte edilen değer (PhoneBox sürümüyle eşleşmeli) |
-| `mediaFilter.enabled` | Medya filtresini aç/kapat |
-| `mediaFilter.blockKeywords` | `app`/`title`/`artist` içinde geçerse medyayı engelleyen kelimeler |
-| `mediaFilter.allowApps` | Geçmesine izin verilen uygulama adları (allowlist) |
+| `port` | Port the proxy listens on for the LAN |
+| `target` | The PhoneBox agent address (usually unchanged) |
+| `host_header` | `Host` written upstream |
+| `origin_header` | `Origin` written upstream |
+| `x_phonebox_app` | Injected value so the agent treats the client as a "phone" (must match the PhoneBox version) |
+| `mediaFilter.enabled` | Toggle the media filter |
+| `mediaFilter.blockKeywords` | Words that block media if found in `app`/`title`/`artist` |
+| `mediaFilter.allowApps` | App names allowed through (allowlist) |
 
-> `config.json` git'e eklenmez (`.gitignore`). Gerçek IP/token değerlerini asla commit etme.
+> `config.json` is git-ignored (`.gitignore`). Never commit real IPs/tokens.
 
-### Medya filtresi nasıl çalışır?
+### How the media filter works
 
-PhoneBox, Windows'un medya oturumunu (`app`, `title`, `artist` …) SSE state frame'i ve `/api/media` üzerinden gönderir — bu, Spotify kadar YouTube, Netflix ve Twitch'i de kapsar. Filtre, yalnızca müzik uygulamalarının bilgisinin telefona düşmesini sağlar:
+PhoneBox sends the Windows media session (`app`, `title`, `artist`, …) via the SSE state frame and `/api/media` — this covers YouTube, Netflix and Twitch as much as Spotify. The filter lets only music apps reach the phone:
 
-1. `app` bir `allowApps` girdisi içeriyorsa → **geçer** (allow önceliklidir; "YouTube Music", `blockKeywords`'teki "youtube"a rağmen geçer).
-2. `blockKeywords`'teki bir kelime `app`/`title`/`artist` içinde geçiyorsa → **engellenir** (`media` boşaltılır).
-3. `allowApps` doluysa ve hiçbir şey eşleşmediyse → **engellenir** (varsayılan red).
-4. Her iki liste de boşsa → **geçer**.
+1. `app` contains an `allowApps` entry → **passes** (allow wins; "YouTube Music" passes despite "youtube" in `blockKeywords`).
+2. A `blockKeywords` word appears in `app`/`title`/`artist` → **blocked** (`media` is emptied).
+3. `allowApps` is set and nothing matched → **blocked** (default deny).
+4. Both lists empty → **passes**.
 
-Kapatmak için `mediaFilter.enabled` değerini `false` yap.
+Set `mediaFilter.enabled` to `false` to turn it off.
 
 ---
 
-## Proje yapısı
+## Project layout
 
 ```
 phonebox-ios-bridge/
-├── README.md / README.en.md
+├── README.md
 ├── LICENSE                      # MIT
 ├── .gitignore
 ├── proxy/
-│   ├── proxy.py                 # Ters proxy (ana dosya)
-│   ├── config.example.json      # Örnek yapılandırma
+│   ├── proxy.py                 # Reverse proxy (main file)
+│   ├── config.example.json      # Example config
 │   └── requirements.txt         # aiohttp
 ├── pwa/
 │   ├── manifest.json            # PWA manifest
-│   └── icons/                   # Statik PNG ikonlar (fallback dinamik üretim)
+│   └── icons/                   # Static PNG icons (dynamic fallback)
 ├── scripts/
-│   ├── install.ps1              # Tek adımda kurulum
-│   └── start-background.ps1     # Arka planda başlat
+│   ├── install.ps1              # One-step install
+│   └── start-background.ps1     # Start in background
 └── docs/
     ├── SETUP.md
     ├── HOW-IT-WORKS.md
@@ -167,26 +166,26 @@ phonebox-ios-bridge/
 
 ---
 
-## Sorun giderme
+## Troubleshooting
 
-Yaygın hatalar ve çözümleri: [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)
+Common errors and fixes: [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)
 
-Kısa özet:
-- **`403 Forbidden`** → proxy üzerinden gidildiğinden emin ol (doğrudan `8765`'e değil, `8766`'ya).
-- **`502 Bad Gateway` / "Empty reply"** → PhoneBoxAgent çalışmıyor.
-- **PWA ana ekranda token istiyor** → ana ekran kısayolunu sil, tarayıcıdan yeniden ekle (proxy token'ı atlar).
-- **İzin kartları telefona düşmüyor** → PhoneBox ayarlarında `phoneApprovals` açık mı, ajan sürümü `x_phonebox_app` ile eşleşiyor mu kontrol et.
-
----
-
-## Güvenlik
-
-Bu proxy, PhoneBox'ın yerel portunu **doğrulamasız** olarak LAN'a açar. Yalnızca güvendiğin ev ağında kullan. Kimlik doğrulama, TLS veya kısıtlama **yoktur**.
+Quick summary:
+- **`403 Forbidden`** → make sure you go through the proxy (`8766`, not `8765`).
+- **`502 Bad Gateway` / "Empty reply"** → PhoneBoxAgent is not running.
+- **PWA asks for a token from the home screen** → delete the home-screen shortcut and re-add it from the browser (the proxy bypasses the token).
+- **Approval cards don't reach the phone** → check that `phoneApprovals` is on in PhoneBox settings and the agent version matches `x_phonebox_app`.
 
 ---
 
-## Lisans
+## Security
 
-MIT. Ayrıntılar için [`LICENSE`](LICENSE).
+This proxy exposes PhoneBox's local port to the LAN **without authentication**. Use only on a trusted home network. There is **no** authentication, TLS, or restriction.
 
-PhoneBox bağımsız bir projedir: [github.com/ersinkoc/phonebox](https://github.com/ersinkoc/phonebox). Bu proje PhoneBox'ı yalnızca kullanır, onun bir parçası değildir ve PhoneBox sahipleri tarafından desteklenmez.
+---
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).
+
+PhoneBox is an independent project: [github.com/ersinkoc/phonebox](https://github.com/ersinkoc/phonebox). This project only uses PhoneBox; it is not part of it and is not endorsed by the PhoneBox owners.

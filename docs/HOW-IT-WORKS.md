@@ -1,112 +1,112 @@
-# Nasıl çalışır (How it works)
+# How it works
 
-Bu belge, proxy'nin **neden** çalıştığını — yani PhoneBox'ın içindeki hangi mekanizmaları hedeflediğini — açıklar. Kodun ne yaptığını değil, o kodu doğru kılan ajan tarafındaki gerçeği anlatır.
+This document explains **why** the proxy works — that is, which mechanisms inside PhoneBox it targets. It describes the agent-side reality that makes the code correct, not what the code does line by line.
 
-## Sorun 1: Kestrel adresi sabitlemek
+## Problem 1: Kestrel pins the address
 
-PhoneBoxAgent, `Program.cs` içinde `UseKestrel()` ile `127.0.0.1:8765` adresine sabitlenir. Bu yüzden:
+PhoneBoxAgent is pinned to `127.0.0.1:8765` via `UseKestrel()` in `Program.cs`. Because of this:
 
-- `ASPNETCORE_URLS` ortam değişkeni,
-- `--urls` komut satırı parametresi
+- the `ASPNETCORE_URLS` environment variable, and
+- the `--urls` command-line argument
 
-**ikisi de yok sayılır.** `agent.log` içinde şu uyarı görünür:
+**are both ignored.** `agent.log` shows this warning:
 
 ```
 warn Kestrel: Overriding address(es) 'http://0.0.0.0:8765'. Binding to endpoints defined via IConfiguration and/or UseKestrel() instead.
 ```
 
-Yani ajanı `0.0.0.0`'a bağlamaya çalışsanız bile loopback'e döner. LAN'dan doğrudan erişmenin yolu yoktur.
+So even if you try to bind the agent to `0.0.0.0`, it falls back to loopback. There is no way to reach it directly from the LAN.
 
-**Çözüm:** Ajanı olduğu yerde bırakırız; onun önüne, LAN'da (`0.0.0.0`) dinleyen ve istekleri loopback'e ileten bir ters proxy koyarız.
+**Solution:** Leave the agent where it is; put a reverse proxy in front of it that listens on the LAN (`0.0.0.0`) and forwards requests to loopback.
 
-## Sorun 2: RequestGate — Host/Origin denetimi
+## Problem 2: RequestGate — Host/Origin validation
 
-Yerel port (8765) token istemez ama `RequestGate` şunları denetler:
+The local port (8765) does not require a token, but `RequestGate` validates:
 
-- **`Host`** header'ı `127.0.0.1` veya `localhost` olmalı.
-- **`Origin`** header'ı boş olmalı ya da `http://127.0.0.1:8765` / `http://localhost:8765` listesinde olmalı.
+- the **`Host`** header must be `127.0.0.1` or `localhost`.
+- the **`Origin`** header must be empty or in `http://127.0.0.1:8765` / `http://localhost:8765`.
 
-iPhone'dan gelen isteğin `Host`'u `192.168.1.42:8766`, `Origin`'i `http://192.168.1.42:8766` olur → ajan `403` döner.
+A request from the iPhone has `Host = 192.168.1.42:8766` and `Origin = http://192.168.1.42:8766` → the agent returns `403`.
 
-Ayrıca `BrowserGuard`, `Sec-Fetch-Site` değerini de inceler.
+`BrowserGuard` also inspects `Sec-Fetch-Site`.
 
-**Çözüm:** Proxy, yukarı akışa giden istekte `Host` ve `Origin`'i ajanın beklediği değere yeniden yazar, `Accept-Encoding`'i `identity` yapıp yanıtı kendi bağlantısında taşır. Bu sayede ajan isteği "yerelden geliyor" sanır.
+**Solution:** The proxy rewrites `Host` and `Origin` on the upstream request to the values the agent expects, sets `Accept-Encoding` to `identity`, and carries the response on its own connection. The agent then believes the request is "coming from local".
 
-## Sorun 3: SSE ve WebSocket
+## Problem 3: SSE and WebSocket
 
-Ajan iki canlı taşıma kullanır:
+The agent uses two live transports:
 
-- **SSE** (`/api/stream`, `text/event-stream`) — ekran akışı / durum güncellemeleri.
-- **WebSocket** (`/api/trackpad`) — dokunmatik/izleme dörtgeni komutları.
+- **SSE** (`/api/stream`, `text/event-stream`) — screen stream / state updates.
+- **WebSocket** (`/api/trackpad`) — trackpad/touch commands.
 
-Basit bir HTTP proxy bu akışları kapatır (content-length'siz, ucu açık yanıtlar). Bu proxy:
+A simple HTTP proxy closes these streams (open-ended responses with no content-length). This proxy:
 
-- SSE yanıtını `iter_any()` ile parça parça iletir,
-- WebSocket için `ws_connect` ile çift yönlü relay kurar.
+- forwards the SSE response chunk-by-chunk with `iter_any()`,
+- establishes a bidirectional relay for WebSocket via `ws_connect`.
 
-## ⭐ Sorun 4 (ana buluş): İzin kartları — `X-PhoneBox-App`
+## ⭐ Problem 4 (the main discovery): Approval cards — `X-PhoneBox-App`
 
-PhoneBox'ta Claude Code izinleri şu zincirden geçer:
+In PhoneBox, Claude Code permissions go through this chain:
 
-1. Claude Code `PermissionRequest` hook'u → `POST /api/hooks/claude/permission`.
-2. `RequestGate`, gelen istekte **`X-PhoneBox-App`** header'ı varsa `ApprovalStore.PhoneLastSeen`'i günceller.
-3. `ApprovalStore.AskAsync`, `PhoneConnected` (yani `PhoneLastSeen` son **5000 ms** içinde güncellenmiş) değilse **null** döner ve izin bilgisayarda kalır.
-4. `PhoneConnected` ise `Allow/Deny` kartı telefona gönderilir.
+1. Claude Code's `PermissionRequest` hook → `POST /api/hooks/claude/permission`.
+2. `RequestGate` updates `ApprovalStore.PhoneLastSeen` if the request carries an **`X-PhoneBox-App`** header.
+3. `ApprovalStore.AskAsync` returns **null** (permission stays on the computer) unless `PhoneConnected` — i.e. `PhoneLastSeen` updated within the last **5000 ms**.
+4. If `PhoneConnected`, the `Allow/Deny` card is sent to the phone.
 
-Kritik detay: **tarayıcı paneli `X-PhoneBox-App` göndermez.** Android/panel istemcisi `X-PhoneBox-Panel: 1` gönderir (bkz. `www/main.js`). Dolayısıyla tarayıcıdan bağlanıldığında:
+The critical detail: **the browser panel does not send `X-PhoneBox-App`.** The Android/panel client sends `X-PhoneBox-Panel: 1` (see `www/main.js`). So when connecting from a browser:
 
 ```
 info ApprovalStore: Claude Code permission prompt left to the computer:
       the phone has not been seen since the agent started
 ```
 
-…ve izin kartı **asla** ekrana gelmez. Bu, "telefon ekranına popup gelmiyor" sorununun kök nedenidir.
+…and the approval card **never** appears. This is the root cause of "the popup doesn't show on the phone screen".
 
-**Çözüm:** Proxy her isteğe `X-PhoneBox-App: <sürüm>` ekler. Ajan, paneli "bağlı telefon" sayar, `PhoneLastSeen` güncellenir ve izin kartı ekrana düşer:
+**Solution:** The proxy adds `X-PhoneBox-App: <version>` to every request. The agent treats the panel as a "connected phone", `PhoneLastSeen` is updated, and the approval card drops onto the screen:
 
 ```
 info ApprovalStore: approval <id>: Run a command in <host> sent to the phone
 info ApprovalStore: approval <id>: allow from the phone
 ```
 
-Header değeri (`0.9.32`) PhoneBox sürümüyle eşleşmelidir; ajan sürümü değişirse `config.json`'daki `x_phonebox_app` güncellenir.
+The header value (`0.9.32`) must match the PhoneBox version; if the agent version changes, update `x_phonebox_app` in `config.json`.
 
-## Neden token'a gerek yok?
+## Why no token?
 
-LAN modu (8766) HTTPS + sabitlenmiş self-signed sertifika kullanır ve Safari bu sertifikayı kabul etmez. Bu yüzden LAN modu devre dışı bırakılır (`"lan": {"enabled": false}`) ve proxy yerel portu (8765) hedefler. Yerel port token istemez — yalnızca Host/Origin denetler. Proxy bu denetimi yeniden yazarak aşar. Güvenlik amacıyla token **bilinçli olarak atlanır** (LAN içi kullanım varsayımı).
+LAN mode (8766) uses HTTPS with a pinned self-signed certificate, which Safari rejects. So LAN mode is disabled (`"lan": {"enabled": false}`) and the proxy targets the local port (8765). The local port does not require a token — it only validates Host/Origin. The proxy defeats that validation by rewriting them. The token is **deliberately skipped** for security-simplicity (LAN-only use assumption).
 
-## Medya filtresi (isteğe bağlı)
+## Media filter (optional)
 
-PhoneBox, Windows'un medya oturumunu (`MediaSnapshot`) SSE state frame'inin `media` alanında ve `GET /api/media` yanıtında gönderir. `MediaSnapshot` şu alanları taşır:
+PhoneBox sends the Windows media session (`MediaSnapshot`) in the SSE state frame's `media` field and in the `GET /api/media` response. `MediaSnapshot` carries:
 
 ```
 app, title, artist, album, playing, posMs, durMs, artId, canSeek, playbackRate
 ```
 
-Bu oturum **Spotify kadar YouTube, Netflix, Twitch ve VLC'yi de** kapsar — çünkü Windows medya oturumu tarayıcıda oynatılan videoyu da görür. iPhone'daki "Now playing" widget'ı bu yüzden bir video açtığınızda da güncellenir.
+This session covers **Spotify as much as YouTube, Netflix, Twitch and VLC** — because the Windows media session also sees video played in a browser. That's why the "Now playing" widget on the iPhone updates when you open a video.
 
-Filtre, `media` nesnesinin `app`/`title`/`artist` alanlarına bakar:
+The filter looks at the `app`/`title`/`artist` fields of the `media` object:
 
-1. `app` bir `allowApps` girdisi içeriyorsa → **korunur** (allow önceliklidir; "YouTube Music" `blockKeywords`'teki "youtube"a rağmen geçer).
-2. `blockKeywords`'teki bir kelime geçiyorsa → **engellenir** (`media = null`).
-3. `allowApps` doluysa ve hiçbir şey eşleşmediyse → **engellenir** (varsayılan red).
-4. İki liste de boşsa → **dokunulmaz**.
+1. `app` contains an `allowApps` entry → **kept** (allow wins; "YouTube Music" passes despite "youtube" in `blockKeywords`).
+2. A `blockKeywords` word appears → **blocked** (`media = null`).
+3. `allowApps` is set and nothing matched → **blocked** (default deny).
+4. Both lists empty → **untouched**.
 
-Proxy iki yerde uygular:
+The proxy applies it in two places:
 
-- **SSE state frame'i** (`/api/stream`): olay akışı `\n\n` ile ayrılır, yalnızca `event: state` çerçevelerindeki `data:` satırı ayrıştırılıp `media` alanı boşaltılır; diğer olaylara (`event`, `work`, `spectrum`) dokunulmaz.
-- **Medya JSON yanıtları** (`/api/media`, `/api/media/{action}`): gövde tamponlanır, `media` alanı filtrelenir, yalnızca değişiklik olduysa yeniden serileştirilir.
+- **SSE state frame** (`/api/stream`): the event stream is split on `\n\n`, only the `data:` line of `event: state` frames is parsed and the `media` field emptied; other events (`event`, `work`, `spectrum`) are untouched.
+- **Media JSON responses** (`/api/media`, `/api/media/{action}`): the body is buffered, the `media` field filtered, and re-serialized only if something changed.
 
-`/api/art` (albüm kapağı) filtre edilmez; çünkü telefon, `media` boşsa kapağı zaten istemez.
+`/api/art` (album artwork) is not filtered; the phone does not request it when `media` is empty.
 
-## Bir arada
+## All together
 
 ```
 iPhone Safari ──HTTP──▶ proxy (0.0.0.0:8766) ──HTTP(rewrite)──▶ PhoneBoxAgent (127.0.0.1:8765)
                           │  Host = 127.0.0.1:8765
                           │  Origin = http://127.0.0.1:8765
-                          │  X-PhoneBox-App = 0.9.32   ← izin kartlarını tetikler
-                          └  (SSE + WS aynı yoldan relay)
+                          │  X-PhoneBox-App = 0.9.32   ← triggers approval cards
+                          └  (SSE + WS relayed the same way)
 ```
 
-Üç katman — **Host/Origin rewrite**, **`X-PhoneBox-App` enjeksiyonu**, **PWA** — birlikte iPhone'u tam işlevli bir PhoneBox istemcisi yapar.
+Three layers — **Host/Origin rewrite**, **`X-PhoneBox-App` injection**, **PWA** — together make the iPhone a fully functional PhoneBox client.

@@ -1,18 +1,18 @@
-# Kurulum (Setup)
+# Setup
 
-Bu belge, `phonebox-ios-bridge`'i sıfırdan kurup iPhone'da çalışır hale getirmenin adım adım yolunu anlatır.
+This guide walks through installing `phonebox-ios-bridge` from scratch and getting it working on an iPhone.
 
-## Ön koşullar
+## Prerequisites
 
-1. **PhoneBoxAgent kurulu ve çalışıyor** — `http://127.0.0.1:8765` adresine tarayıcıdan erişilebilir olmalı.
-2. **Python 3.8+** — kurulu ve `PATH`'te (`python --version` çalışmalı).
-3. **iPhone** — PC ile aynı Wi‑Fi ağında.
+1. **PhoneBoxAgent installed and running** — reachable at `http://127.0.0.1:8765` from a browser.
+2. **Python 3.8+** — installed and on `PATH` (`python --version` works).
+3. **iPhone** — on the same Wi‑Fi network as the PC.
 
-## 1. Dosyaları al
+## 1. Get the files
 
-Projeyi bir klasöre klonla/kopyala (ör. `C:\phonebox-ios-bridge`).
+Clone/copy the project into a folder (e.g. `C:\phonebox-ios-bridge`).
 
-## 2. Yapılandırma
+## 2. Configuration
 
 ```bash
 cd proxy
@@ -20,7 +20,7 @@ cp config.example.json config.json    # Linux/macOS
 #   Windows: copy config.example.json config.json
 ```
 
-`config.json` içeriği:
+`config.json` contents:
 
 ```json
 {
@@ -37,72 +37,72 @@ cp config.example.json config.json    # Linux/macOS
 }
 ```
 
-> **`x_phonebox_app`** değeri, PhoneBox ajanının sürümüyle eşleşmeli. Farklıysa izin kartları telefona düşmeyebilir. Ajan sürümünü `http://127.0.0.1:8765/` adresinde veya `agent.log` dosyasında görürsün (`PhoneBox agent X.Y.Z ready`).
+> **`x_phonebox_app`** must match the PhoneBox agent version. If it doesn't, approval cards may not reach the phone. Find the agent version at `http://127.0.0.1:8765/` or in `agent.log` (`PhoneBox agent X.Y.Z ready`).
 >
-> **`mediaFilter`** (isteğe bağlı) video kaynaklarını (YouTube, Netflix, Twitch vb.) engelleyip yalnızca müzik uygulamalarının "şimdi çalıyor" bilgisini geçirir. Kapatmak için `enabled` değerini `false` yap. Ayrıntı: [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md).
+> **`mediaFilter`** (optional) blocks video sources (YouTube, Netflix, Twitch, etc.) and lets through only music apps' "now playing" info. Set `enabled` to `false` to turn it off. Details: [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md).
 
-## 3. Bağımlılıkları kur
+## 3. Install dependencies
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Yalnızca `aiohttp` kurulur. Ayrıca `websockets` gerekmez.
+Only `aiohttp` is installed. `websockets` is not needed.
 
-## 4. Proxy'yi başlat
+## 4. Start the proxy
 
 ```bash
 python proxy.py 8766
 ```
 
-Başarılı başlangıçta şu satırlar görünür:
+On a successful start you'll see:
 
 ```
-[PhoneBox proxy] dinleniyor: 0.0.0.0:8766 -> http://127.0.0.1:8765  (TOKEN KONTROLÜ YOK)
-[PhoneBox proxy] Ayarlar: http://<PC-IP>:8766/
-[PhoneBox proxy] Panel:   http://<PC-IP>:8766/panel/
+[PhoneBox proxy] listening on: 0.0.0.0:8766 -> http://127.0.0.1:8765  (NO TOKEN CHECK)
+[PhoneBox proxy] Settings: http://<PC-IP>:8766/
+[PhoneBox proxy] Panel:    http://<PC-IP>:8766/panel/
 ```
 
-## 5. PC'nin IP adresini öğren
+## 5. Find the PC's IP address
 
 ```powershell
 ipconfig
 ```
 
-`IPv4 Address` değerini not et (ör. `192.168.1.42`).
+Note the `IPv4 Address` value (e.g. `192.168.1.42`).
 
-## 6. Güvenlik duvarı kuralı (gerekirse)
+## 6. Firewall rule (if needed)
 
-Proxy'ye LAN'dan erişilemiyorsa Windows güvenlik duvarı engelliyor olabilir. **Yönetici** PowerShell'de:
+If the proxy is unreachable from the LAN, the Windows firewall may be blocking it. In an **administrator** PowerShell:
 
 ```powershell
 New-NetFirewallRule -DisplayName "phonebox-ios-bridge" -Direction Inbound -Protocol TCP -LocalPort 8766 -Action Allow
 ```
 
-## 7. iPhone'da bağlan
+## 7. Connect on iPhone
 
-1. Safari'yi aç.
-2. `http://192.168.1.42:8766/` adresine git.
-3. **Share (Paylaş) → Add to Home Screen (Ana Ekrana Ekle)**.
-4. Ana ekrandaki ikona dokun.
+1. Open Safari.
+2. Go to `http://192.168.1.42:8766/`.
+3. **Share → Add to Home Screen**.
+4. Tap the icon on the home screen.
 
-> `/` ayarlar görünümü, `/panel/` telefon paneli. Sağ üstteki düğme ile geçiş yap.
+> `/` is the settings view, `/panel/` is the phone panel. The button in the top-right toggles between them.
 
-## 8. Claude Code izinleri (isteğe bağlı ama önerilir)
+## 8. Claude Code permissions (optional but recommended)
 
-PhoneBox ajanının Claude Code izinlerini telefona yönlendirmesi için ajanın kendi "hook kurulumu" özelliğini kullanın (PhoneBox'ın resmî rehberindeki adımlar). Bu proje, hook'un kendisini değil; hook'un ürettiği izin isteklerinin **telefon ekranında** gösterilmesini sağlayan proxy katmanını sunar.
+For the PhoneBox agent to route Claude Code permissions to the phone, use the agent's own "hook installation" feature (the steps in PhoneBox's official guide). This project does not provide the hook itself; it provides the proxy layer that makes the hook's permission requests show up **on the phone screen**.
 
-Özetle akış:
-1. PhoneBox hook'u, Claude Code `PermissionRequest`'ini `POST /api/hooks/claude/permission`'a gönderir.
-2. Ajan, `X-PhoneBox-App` header'ı sayesinde tarayıcı panelini "bağlı telefon" sayar.
-3. `Allow/Deny` kartı iPhone ekranına düşer.
+The flow in short:
+1. The PhoneBox hook sends Claude Code's `PermissionRequest` to `POST /api/hooks/claude/permission`.
+2. Thanks to the `X-PhoneBox-App` header, the agent treats the browser panel as a "connected phone".
+3. The `Allow/Deny` card drops onto the iPhone screen.
 
-## Otomatik kurulum
+## Automatic install
 
-Windows'ta her şeyi tek komutla yapmak için:
+To do everything on Windows in one command:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Bu betik Python kontrolü, bağımlılık kurulumu, config üretimi, güvenlik duvarı kuralı, arka planda başlatma ve oturum açılışı kısayolu işlemlerini sırayla yapar ve sonunda URL'yi gösterir.
+This script runs the Python check, dependency install, config generation, firewall rule, background start and login-shortcut steps in order, and finally prints the URL.
