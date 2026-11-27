@@ -1,0 +1,26 @@
+﻿# ---- Çalışma zamanı / loglar ----
+proxy.log
+*.log
+
+# ---- Yerel yapılandırma (gerçek IP / token içerebilir) ----
+proxy/config.json
+config.json
+
+# ---- Gizli / token dosyaları ----
+session.secret
+*.secret
+.env
+.env.*
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# ---- İşletim sistemi ----
+.DS_Store
+Thumbs.db
+desktop.ini
+

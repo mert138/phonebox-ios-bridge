@@ -1,0 +1,12 @@
+{
+  "port": 8766,
+  "target": "http://127.0.0.1:8765",
+  "host_header": "127.0.0.1:8765",
+  "origin_header": "http://127.0.0.1:8765",
+  "x_phonebox_app": "0.9.32",
+  "mediaFilter": {
+    "enabled": true,
+    "blockKeywords": ["youtube", "video", "netflix", "twitch"],
+    "allowApps": ["spotify", "youtube music", "apple music"]
+  }
+}

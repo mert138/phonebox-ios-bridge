@@ -1,0 +1,5 @@
+# phonebox-ios-bridge — Python bağımlılıkları
+#
+# WebSocket relay (aiohttp'in yerleşik ws_connect'i) dahil her şey
+# tek pakete bağlı. Ayrıca `websockets` kurulması GEREKMEZ.
+aiohttp>=3.9,<4
